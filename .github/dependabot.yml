@@ -8,6 +8,13 @@ updates:
       all-dependencies:
         patterns:
           - "*"
+    ignore:
+      # The oxc crates are pinned to the release minify-html builds on, so the two are
+      # bumped together by hand: a bump of either alone compiles a second oxc parser.
+      - dependency-name: "oxc_*"
+        update-types: ["version-update:semver-minor", "version-update:semver-major"]
+      - dependency-name: "minify-html"
+        update-types: ["version-update:semver-minor", "version-update:semver-major"]
     assignees:
       - "jluszcz"
   - package-ecosystem: "github-actions"
