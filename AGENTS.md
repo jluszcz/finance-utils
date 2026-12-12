@@ -45,21 +45,15 @@ source, tests, docs, commit messages, or PR text. Every money literal is invente
 ## Report invariants
 
 - The page shell is `report::html::app_page`, and it names no application.
-- `app_page` carries `shell.css` and `shell.js` (`include_str!`), then the application's own `style`
-  and `script`. The shell sets the colour tokens (`--bg --fg --mut --rule --soft --acc`, redefined
-  under `prefers-color-scheme: dark`) and sets no table metrics: those are each application's.
-- The tab bar has two forms, chosen by the tabs themselves: `nav.tabs.icons` when every `NavTab`
-  has an icon (under `48rem` a sticky top menu toggle naming the open tab, whose list of tabs
-  overlays the page, kept off the bottom edge where a viewer's own toolbar answers taps; a sticky
-  top row above it), `nav.tabs.wrap`
-  otherwise (always a top row of buttons at least 44px tall that wraps, never scrolls sideways).
-  Both are sticky and both paint the strip above themselves, which a viewer drawing the page under
-  its status bar (iOS Safari) would otherwise show scrolled content through.
+- The shell owns the colour tokens and sets no table metrics: those are each application's.
+- The tab bar stays off the bottom edge, where a viewer's own toolbar answers taps, and never
+  scrolls sideways. It paints the strip above itself, which a viewer drawing the page under its
+  status bar (iOS Safari) would otherwise show scrolled content through.
 - The JSON block comes before both scripts and must pass through `script_json`, which writes every
   `<` as `\u003c` so no string can end the element.
 - `report::minify` runs with `minify_js`: the scripts are plain ES2020 with no libraries, and the
-  page makes no external request of any kind. It strips each bare `<script>`'s comments with oxc
-  before `minify-html` sees the page, because `minify-html`'s own JS pass keeps them.
+  page makes no external request of any kind. Comments are stripped with oxc first because
+  `minify-html`'s own JS pass keeps them.
 
 ## Backup invariants
 
@@ -75,9 +69,8 @@ source, tests, docs, commit messages, or PR text. Every money literal is invente
   backup command is exempt.
 - The state file is advisory: unreadable means a warning and one redundant upload. It is written
   only after a successful upload, and the snapshot is removed on both paths.
-- The snapshot directory's leaf is created non-recursively with mode 0700; see
-  `private_dir::create`, which `scratch::copy` creates its directory with too. Anything here that
-  writes a copy of a database to disk goes through it.
+- Anything that writes a copy of a database to disk creates its directory through
+  `private_dir::create` (non-recursive, mode 0700).
 - `interval_days` is clamped to ten years before it reaches `TimeDelta::days`, which panics
   outside chrono's calendar.
 
