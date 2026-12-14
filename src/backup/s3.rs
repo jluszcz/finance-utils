@@ -22,7 +22,8 @@ pub fn upload(profile: &str, bucket: &str, key: &str, file: &Path) -> Result<()>
         .context("starting the runtime for the upload")?;
 
     runtime.block_on(async {
-        // The profile's keys and nothing else: the default chain would try
+        // The profile's credentials (its `credential_process`, or keys) and
+        // nothing else: the default chain would try
         // `AWS_ACCESS_KEY_ID` first, and a shell exporting another identity
         // would upload as that one instead of the PutObject-only user.
         let credentials = ProfileFileCredentialsProvider::builder()
