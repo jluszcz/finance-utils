@@ -23,8 +23,9 @@ anyhow = "1.0"
 # `default-https-client` is the rustls 0.23 stack; the SDK's `rustls` feature is the
 # legacy hyper-0.14 client (rustls 0.21 / rustls-webpki 0.101), which no longer
 # receives security fixes. aws-config's own https client is left off entirely
-# rather than swapped.
-aws-config = { version = "1.10", default-features = false, features = ["behavior-version-latest", "rt-tokio"], optional = true }
+# rather than swapped. `credentials-process` lets a profile get its credentials
+# from IAM Roles Anywhere's `aws_signing_helper` rather than hold static keys.
+aws-config = { version = "1.10", default-features = false, features = ["behavior-version-latest", "rt-tokio", "credentials-process"], optional = true }
 aws-sdk-s3 = { version = "1.142", default-features = false, features = ["behavior-version-latest", "rt-tokio", "default-https-client"], optional = true }
 aws-smithy-types = { version = "1.6", optional = true }
 chrono = { version = "0.4", default-features = false, features = ["std", "clock"], optional = true }

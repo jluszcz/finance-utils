@@ -57,11 +57,13 @@ source, tests, docs, commit messages, or PR text. Every money literal is invente
 
 ## Backup invariants
 
-- The IAM user each application declares may only `PutObject`, and only with `If-None-Match: *`,
-  which `s3::upload` sends. The key is long-lived and unattended, so the policy bounds it: it can
+- The identity each application declares may only `PutObject`, and only with `If-None-Match: *`,
+  which `s3::upload` sends. Uploads run unattended, so the policy bounds the credential: it can
   add a backup but never replace one. Restores use the owner's own identity.
-- `s3::upload` authenticates with the profile's keys alone: `ProfileFileCredentialsProvider`, so an
-  exported `AWS_ACCESS_KEY_ID` cannot substitute another identity.
+- `s3::upload` authenticates with the profile alone: `ProfileFileCredentialsProvider`, so an
+  exported `AWS_ACCESS_KEY_ID` cannot substitute another identity. The profile's
+  `credential_process` (IAM Roles Anywhere's `aws_signing_helper`) needs aws-config's
+  `credentials-process` feature, which `default-features = false` would otherwise drop.
 - No key prefix: `Spec::key_for` and each IAM policy's `<bucket arn>/*` would otherwise have to
   spell it identically, with `AccessDenied` as the only sign they drifted.
 - The schedule reads `Utc::now()`, never an application's simulated date, and the scheduled check
