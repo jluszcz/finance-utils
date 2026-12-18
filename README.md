@@ -195,8 +195,8 @@ otherwise `CommonArgs`'s doc comment becomes the `--help` description.
   `clear`, `insert`, `backspace`, `delete`, `step`, `start`, `end`, `delete_word_back`,
   `kill_to_start` and `kill_to_end`.
 - `date::{iso, parse_shorthand, parse, Step}`: `iso` formats `YYYY-MM-DD`; `parse_shorthand`
-  resolves `M/D` against a reference day, where the year turns on the month alone. `date::parse`
-  reads `YYYY-MM-DD` or `M/D`; `date::normalized` writes a date out as `YYYY-MM-DD`
+  reads `M/D`, `M/D/YY` or `M/D/YYYY`, resolving a missing year to the date nearest a reference
+  day. `date::parse` reads `YYYY-MM-DD` or any of those; `date::normalized` writes a date out as `YYYY-MM-DD`
   and is `None` for text that is not one; `resolved` is that only when it differs from what was
   typed; `stepped(raw, today, step)` nudges a date already there and is `None` otherwise;
   `parse_opt` is `parse` where blank is `Ok(None)`. `date::Step` is what `←`/`→` (a day), `Shift` with them (a week),
