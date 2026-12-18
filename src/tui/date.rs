@@ -5,22 +5,50 @@ use anyhow::{Context, Result, anyhow};
 use chrono::{Datelike, Months, NaiveDate, TimeDelta};
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
-/// `M/D` -- a month and a day, taking the next year that month occurs in.
+/// `M/D`, `M/D/YY` or `M/D/YYYY` -- a US-style month and day, with the year
+/// optional.
 ///
-/// The year turns on the month alone: `1/2` typed on January 20th is this
-/// January, a backdated entry, while `1/2` typed in December is next year's.
+/// Without a year, the date is the one nearest `today`: `11/30` typed in
+/// December is the November just gone, and `1/2` the January coming. A day
+/// equally far either way takes the later one. Two digits of year
+/// are this century, since nothing typed into these fields predates it.
+///
+/// The month and day are one or two digits each, so a year written first
+/// (`2026/01/16`) is refused rather than guessed at.
 pub fn parse_shorthand(raw: &str, today: NaiveDate) -> Result<NaiveDate> {
     let raw = raw.trim();
-    let malformed = || anyhow!("not a M/D date: {raw:?}");
-    let (month, day) = raw.split_once('/').ok_or_else(malformed)?;
-    let month: u32 = month.trim().parse().map_err(|_| malformed())?;
-    let day: u32 = day.trim().parse().map_err(|_| malformed())?;
-    let year = if month >= today.month() {
-        today.year()
-    } else {
-        today.year() + 1
+    let malformed = || anyhow!("not a M/D, M/D/YY or M/D/YYYY date: {raw:?}");
+    let number = |part: &str, digits: &[usize]| -> Result<u32> {
+        let part = part.trim();
+        if !digits.contains(&part.len()) || !part.bytes().all(|b| b.is_ascii_digit()) {
+            return Err(malformed());
+        }
+        part.parse().map_err(|_| malformed())
     };
-    NaiveDate::from_ymd_opt(year, month, day).ok_or_else(|| anyhow!("no such date: {raw:?}"))
+    let parts: Vec<&str> = raw.split('/').collect();
+    let (month, day, year) = match parts[..] {
+        [month, day] => (month, day, None),
+        [month, day, year] => (month, day, Some(year)),
+        _ => return Err(malformed()),
+    };
+    let month = number(month, &[1, 2])?;
+    let day = number(day, &[1, 2])?;
+    let no_such_date = || anyhow!("no such date: {raw:?}");
+    match year {
+        Some(year) => {
+            let year = number(year, &[2, 4])?;
+            let year = if year < 100 { 2000 + year } else { year };
+            let year = i32::try_from(year).map_err(|_| malformed())?;
+            NaiveDate::from_ymd_opt(year, month, day).ok_or_else(no_such_date)
+        }
+        None => [1, 0, -1]
+            .into_iter()
+            .filter_map(|offset| NaiveDate::from_ymd_opt(today.year() + offset, month, day))
+            // `min_by_key` keeps the first of equals, and the years are
+            // tried latest first, so a tie goes forward.
+            .min_by_key(|date| (*date - today).num_days().abs())
+            .ok_or_else(no_such_date),
+    }
 }
 
 /// The date as `YYYY-MM-DD`.
@@ -28,15 +56,15 @@ pub fn iso(date: NaiveDate) -> String {
     date.format("%Y-%m-%d").to_string()
 }
 
-/// `YYYY-MM-DD`, or the `M/D` shorthand [`parse_shorthand`] reads. A slash
-/// means shorthand, so `2026/01/16` is refused rather than guessed at.
+/// `YYYY-MM-DD`, or the US-style dates [`parse_shorthand`] reads. A slash
+/// means the US order, so `2026/01/16` is refused rather than guessed at.
 pub fn parse(raw: &str, today: NaiveDate) -> Result<NaiveDate> {
     let raw = raw.trim();
     if raw.contains('/') {
         return parse_shorthand(raw, today);
     }
     NaiveDate::parse_from_str(raw, "%Y-%m-%d")
-        .with_context(|| format!("not a YYYY-MM-DD or M/D date: {raw:?}"))
+        .with_context(|| format!("not a YYYY-MM-DD or M/D[/YY] date: {raw:?}"))
 }
 
 /// `raw` written out as `YYYY-MM-DD` when it is a date: what a field shows
@@ -176,10 +204,14 @@ mod tests {
     }
 
     #[test]
-    fn m_d_shorthand_takes_this_year_when_the_month_is_not_behind() {
+    fn m_d_shorthand_takes_the_year_nearest_today() {
         assert_eq!(parse_shorthand("1/30", today()).unwrap(), day(2026, 1, 30));
         assert_eq!(parse_shorthand("1/2", today()).unwrap(), day(2026, 1, 2));
         assert_eq!(parse_shorthand("3/1", today()).unwrap(), day(2026, 3, 1));
+        assert_eq!(
+            parse_shorthand("12/28", today()).unwrap(),
+            day(2025, 12, 28)
+        );
     }
 
     #[test]
@@ -188,6 +220,54 @@ mod tests {
             parse_shorthand("1/2", day(2026, 12, 30)).unwrap(),
             day(2027, 1, 2)
         );
+    }
+
+    #[test]
+    fn m_d_typed_in_december_for_last_month_is_this_year() {
+        assert_eq!(
+            parse_shorthand("11/30", day(2026, 12, 18)).unwrap(),
+            day(2026, 11, 30)
+        );
+    }
+
+    /// A tie needs the year between the candidates to hold a February 29th:
+    /// across 365 days the two distances always differ by one.
+    #[test]
+    fn m_d_exactly_half_a_year_either_way_goes_forward() {
+        // 2027-03-01 and 2028-03-01 are each 183 days from 2027-08-31.
+        assert_eq!(
+            parse_shorthand("3/1", day(2027, 8, 31)).unwrap(),
+            day(2028, 3, 1)
+        );
+    }
+
+    #[test]
+    fn february_29th_without_a_year_takes_the_nearest_leap_year() {
+        assert_eq!(
+            parse_shorthand("2/29", day(2027, 12, 1)).unwrap(),
+            day(2028, 2, 29)
+        );
+        assert!(parse_shorthand("2/29", day(2026, 1, 20)).is_err());
+    }
+
+    #[test]
+    fn a_two_or_four_digit_year_is_taken_as_written() {
+        assert_eq!(parse_shorthand("4/7/26", today()).unwrap(), day(2026, 4, 7));
+        assert_eq!(
+            parse_shorthand("4/7/2019", today()).unwrap(),
+            day(2019, 4, 7)
+        );
+        assert_eq!(
+            parse_shorthand("12/31/99", today()).unwrap(),
+            day(2099, 12, 31)
+        );
+    }
+
+    #[test]
+    fn a_year_of_any_other_length_is_refused() {
+        for bad in ["4/7/2", "4/7/202", "4/7/20266", "4/7/", "4/7/26/1"] {
+            assert!(parse_shorthand(bad, today()).is_err(), "{bad:?} parsed");
+        }
     }
 
     #[test]
@@ -203,7 +283,7 @@ mod tests {
 
     #[test]
     fn text_that_is_not_a_date_is_refused() {
-        for bad in ["13/1", "2/30", "2026/01/16"] {
+        for bad in ["13/1", "2/30", "2/30/26", "2026/01/16", "+1/2", "1/-2"] {
             assert!(parse_shorthand(bad, today()).is_err(), "{bad:?} parsed");
         }
     }
@@ -219,6 +299,7 @@ mod tests {
     fn a_full_date_or_m_d_shorthand_parses() {
         assert_eq!(parse("2026-03-04", today()).unwrap(), day(2026, 3, 4));
         assert_eq!(parse(" 3/4 ", today()).unwrap(), day(2026, 3, 4));
+        assert_eq!(parse("3/4/27", today()).unwrap(), day(2027, 3, 4));
     }
 
     #[test]
