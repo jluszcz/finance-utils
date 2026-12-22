@@ -118,8 +118,12 @@ impl Schema<'_> {
 /// Open (creating if needed) the database at `path`, creating its parent
 /// directory if missing, and bring it up to `schema`'s head with foreign keys
 /// enforced and the journal in WAL mode.
+///
+/// A database it creates is readable only by its owner. An existing one keeps
+/// its permissions.
 pub fn open(path: &Path, schema: &Schema) -> Result<Connection> {
     create_parent(path)?;
+    create_private(path).with_context(|| format!("creating database at {}", path.display()))?;
     let conn = Connection::open(path)
         .with_context(|| format!("opening database at {}", path.display()))?;
     prepare(&conn, schema).with_context(|| format!("preparing database at {}", path.display()))?;
@@ -250,6 +254,33 @@ fn create_parent(path: &Path) -> Result<()> {
     if let Some(dir) = parent(path) {
         std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
     }
+    Ok(())
+}
+
+/// Create an empty file at `path` with mode 0600, unless something is there.
+///
+/// SQLite would create the database under the umask, which usually lets every
+/// user read it. It treats an empty file as a new database, and gives the WAL
+/// and shared-memory files the database's own mode. `create_new` also means an
+/// existing database is never opened here: closing a second descriptor on one
+/// would drop SQLite's POSIX locks.
+#[cfg(unix)]
+fn create_private(path: &Path) -> std::io::Result<()> {
+    use std::os::unix::fs::OpenOptionsExt;
+
+    match OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(path)
+    {
+        Err(e) if e.kind() != std::io::ErrorKind::AlreadyExists => Err(e),
+        _ => Ok(()),
+    }
+}
+
+#[cfg(not(unix))]
+fn create_private(_path: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
@@ -743,6 +774,38 @@ mod tests {
         assert!(snapshot(&dir.join("missing.db"), &dir.join("copy.db")).is_err());
         assert!(!dir.join("missing.db").exists());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    fn mode(path: &Path) -> u32 {
+        use std::os::unix::fs::PermissionsExt;
+
+        std::fs::metadata(path).unwrap().permissions().mode() & 0o777
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_new_database_and_its_wal_are_readable_only_by_their_owner() {
+        let dir = scratch("owner_only");
+        let path = dir.join("app.db");
+        let _conn = open(&path, &schema(ONE_ARM)).unwrap();
+        assert_eq!(mode(&path), 0o600);
+        assert_eq!(mode(&dir.join("app.db-wal")), 0o600);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_existing_database_keeps_the_permissions_it_was_given() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = scratch("kept_mode");
+        let path = dir.join("app.db");
+        drop(open(&path, &schema(ONE_ARM)).unwrap());
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o640)).unwrap();
+        drop(open(&path, &schema(ONE_ARM)).unwrap());
+        assert_eq!(mode(&path), 0o640);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     fn exclusive(path: &Path) -> Result<Exclusive> {
