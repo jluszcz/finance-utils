@@ -127,8 +127,8 @@ directory derive from `app`; the object key and snapshot file name from `stem`.
     `scheduled` on the default database only.
 
 Neither `command` nor `scheduled` opens the database. The scheduled check belongs to the default
-database alone, which `scheduled_backup` enforces. The IAM policy and bucket stay in each application's Terraform, which must
-allow `PutObject` only, and only with `If-None-Match`.
+database alone, which `scheduled_backup` enforces. The bucket and its upload identity come from the
+[Terraform module](#terraform-backup-module) below.
 
 ### `scratch`
 
@@ -229,6 +229,28 @@ otherwise `CommonArgs`'s doc comment becomes the `--help` description.
   is the rows inside a bordered screen, the border's sides and trailing spaces removed.
 
 For an application's tests. Enable it from `[dev-dependencies]` only.
+
+## Terraform backup module
+
+`terraform/backup` is the AWS side of the `backup` feature: a private bucket whose objects expire
+after 18 months, and a role, assumed through IAM Roles Anywhere, that may only add objects to it.
+
+```hcl
+module "backup" {
+  source = "git::https://github.com/jluszcz/finance-utils.git//terraform/backup?ref=terraform-v1.0.0"
+
+  name = "app"
+}
+```
+
+| Input | Meaning |
+|---|---|
+| `name` | The application's name; prefixes the bucket and role names |
+| `transition_to_ia_days` | Move backups to Infrequent Access after this many days (default: never) |
+
+The outputs `role_arn` and `profile_arn` go in the AWS profile's `credential_process`, and `bucket`
+in the application's `config.toml`. The account must publish its Roles Anywhere trust anchor at the
+SSM parameter `/roles-anywhere/trust-anchor-arn`.
 
 ## Development
 
