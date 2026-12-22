@@ -139,6 +139,31 @@ fn prepare(conn: &Connection, schema: &Schema) -> Result<()> {
     migrate(conn, schema)
 }
 
+/// Run `f` inside one transaction on `conn`, committing only if it returns
+/// `Ok`; an error or a panic rolls back. The transaction belongs to the
+/// connection, so a write made through any other handle on `conn` while `f`
+/// runs is inside it too.
+///
+/// Not reentrant: SQLite refuses to begin a transaction inside another, so
+/// nothing reachable from `f` may call this on the same connection.
+pub fn transaction<T>(conn: &Connection, f: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
+    let tx = conn.unchecked_transaction()?;
+    let value = f(&tx)?;
+    tx.commit()?;
+    Ok(value)
+}
+
+/// Whether a row has been inserted, updated or deleted through `conn` since it
+/// was opened: what `report::write_if_enabled` asks before rewriting a page.
+///
+/// SQLite's counter starts at zero on every open, so a change made by another
+/// process, or by an earlier run, is invisible here. It counts rows, not
+/// statements: a migration that only alters a table reads as no change, while
+/// one that inserts a row, or a new database's seed, reads as one.
+pub fn wrote_rows(conn: &Connection) -> bool {
+    conn.total_changes() > 0
+}
+
 /// Copy the database at `src` to `dest`, which must not exist yet: what
 /// `backup` and `scratch::copy` take as their snapshot.
 ///
@@ -599,5 +624,89 @@ mod tests {
         assert!(snapshot(&dir.join("missing.db"), &dir.join("copy.db")).is_err());
         assert!(!dir.join("missing.db").exists());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn counter() -> Connection {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch("CREATE TABLE tally (n INTEGER NOT NULL)")
+            .unwrap();
+        conn
+    }
+
+    fn tallies(conn: &Connection) -> i64 {
+        conn.query_row("SELECT COUNT(*) FROM tally", [], |r| r.get(0))
+            .unwrap()
+    }
+
+    #[test]
+    fn a_transaction_commits_and_returns_the_closures_value() {
+        let conn = counter();
+        let value = transaction(&conn, |tx| {
+            tx.execute("INSERT INTO tally VALUES (1)", [])?;
+            Ok(7)
+        })
+        .unwrap();
+        assert_eq!(value, 7);
+        assert!(conn.is_autocommit(), "the transaction was left open");
+        assert_eq!(tallies(&conn), 1);
+    }
+
+    #[test]
+    fn a_transaction_whose_closure_fails_leaves_nothing_behind() {
+        let conn = counter();
+        let result: Result<()> = transaction(&conn, |tx| {
+            tx.execute("INSERT INTO tally VALUES (1)", [])?;
+            anyhow::bail!("halfway")
+        });
+        assert_eq!(result.unwrap_err().to_string(), "halfway");
+        assert!(conn.is_autocommit(), "the transaction was left open");
+        assert_eq!(tallies(&conn), 0);
+    }
+
+    /// An application whose own handle wraps the connection passes itself to
+    /// the closure rather than the connection it is given.
+    #[test]
+    fn a_write_through_the_original_connection_is_inside_the_transaction() {
+        let conn = counter();
+        let result: Result<()> = transaction(&conn, |_| {
+            conn.execute("INSERT INTO tally VALUES (1)", [])?;
+            anyhow::bail!("halfway")
+        });
+        assert!(result.is_err());
+        assert_eq!(tallies(&conn), 0);
+    }
+
+    #[test]
+    fn a_transaction_inside_another_is_refused() {
+        let conn = counter();
+        let result = transaction(&conn, |tx| transaction(tx, |_| Ok(())));
+        assert!(result.is_err());
+        assert!(conn.is_autocommit(), "the transaction was left open");
+    }
+
+    #[test]
+    fn only_a_changed_row_counts_as_rows_written() {
+        let conn = counter();
+        assert!(!wrote_rows(&conn), "creating a table wrote no row");
+        conn.execute("DELETE FROM tally", []).unwrap();
+        assert!(!wrote_rows(&conn), "a delete that matched nothing");
+        conn.execute("INSERT INTO tally VALUES (1)", []).unwrap();
+        assert!(wrote_rows(&conn));
+    }
+
+    #[test]
+    fn reopening_a_database_starts_with_no_rows_written() {
+        let dir = scratch("wrote_rows");
+        let path = dir.join("app.db");
+        let schema = Schema {
+            seed: "INSERT INTO t (a) VALUES (1);",
+            ..schema(&[])
+        };
+        assert!(
+            wrote_rows(&open(&path, &schema).unwrap()),
+            "the seed is rows"
+        );
+        assert!(!wrote_rows(&open(&path, &schema).unwrap()));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }
