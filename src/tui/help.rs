@@ -3,7 +3,9 @@
 //! explains it. Each application keeps its own tables.
 
 use super::centered;
+use super::text::is_bare;
 use ratatui::Frame;
+use ratatui::crossterm::event::{KeyCode, KeyEvent};
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 use ratatui::text::Line;
@@ -106,6 +108,18 @@ pub fn duplicate_keys(table: &[Entry]) -> Vec<&'static str> {
     twice
 }
 
+/// Whether a key opens the help panel: `?`, or `F1`. A box that takes `?` as
+/// text, such as a search, opens the panel on `F1` alone.
+pub fn opens(key: KeyEvent) -> bool {
+    key.code == KeyCode::F(1) || (key.code == KeyCode::Char('?') && is_bare(key))
+}
+
+/// Whether a key closes the open help panel: `Esc`, or a key that opens it.
+/// Modifiers are ignored, since the panel gives none of them a meaning.
+pub fn closes(key: KeyEvent) -> bool {
+    matches!(key.code, KeyCode::Esc | KeyCode::Char('?') | KeyCode::F(1))
+}
+
 /// The help panel: each topic's title in bold, then its keys and details in
 /// two aligned columns, centered over `area`. The panel is unwrapped and
 /// unscrolled, sized to its content: it suits short tables, and an
@@ -144,6 +158,7 @@ mod tests {
     use super::*;
     use ratatui::Terminal;
     use ratatui::backend::TestBackend;
+    use ratatui::crossterm::event::KeyModifiers;
 
     const TABLE: &[Entry] = &[
         Entry::own("a", "add", "Add one"),
@@ -195,5 +210,26 @@ mod tests {
         for needle in ["Help", "Rows", "Add one", "Select", "Delete the row"] {
             assert!(text.contains(needle), "{needle} missing");
         }
+    }
+
+    #[test]
+    fn f1_and_a_bare_question_mark_open_the_panel() {
+        let key = KeyEvent::new;
+        assert!(opens(key(KeyCode::F(1), KeyModifiers::NONE)));
+        assert!(opens(key(KeyCode::Char('?'), KeyModifiers::NONE)));
+        assert!(opens(key(KeyCode::Char('?'), KeyModifiers::SHIFT)));
+        assert!(!opens(key(KeyCode::Char('?'), KeyModifiers::ALT)));
+        assert!(!opens(key(KeyCode::Esc, KeyModifiers::NONE)));
+    }
+
+    #[test]
+    fn escape_and_the_keys_that_opened_the_panel_close_it() {
+        for code in [KeyCode::Esc, KeyCode::Char('?'), KeyCode::F(1)] {
+            assert!(closes(KeyEvent::new(code, KeyModifiers::NONE)), "{code:?}");
+        }
+        assert!(!closes(KeyEvent::new(
+            KeyCode::Char('q'),
+            KeyModifiers::NONE
+        )));
     }
 }
