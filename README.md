@@ -22,7 +22,7 @@ jluszcz_finance_utils = { git = "https://github.com/jluszcz/finance-utils", feat
 | `backup` | `backup::{Spec, run_if_due, is_due, next_due, Outcome, state, s3, cli}` | `config`, `chrono`, `clap`, `aws-config`, `aws-sdk-s3`, `aws-smithy-types`, `tokio`, `zstd` |
 | `scratch` | `scratch::copy` | `chrono` |
 | `cli` | `cli::{CommonArgs, name_defaults, parse}` | `config`, `scratch`, `chrono`, `clap` |
-| `sqlite` | `sqlite::{open, open_in_memory, migrate, snapshot, Schema, Migration, row_id!}` | `rusqlite` (bundled) |
+| `sqlite` | `sqlite::{open, open_in_memory, migrate, transaction, wrote_rows, snapshot, Schema, Migration, row_id!}` | `rusqlite` (bundled) |
 | `tui` | `tui::{centered, is_press, step_index, next_in, app, status, text, date, help, cursor}`, `impl_scroll!`; `tui::search` with `money` too | `ratatui`, `chrono` |
 | `test-support` | `testing`, `tui::testing` | `tui` |
 
@@ -169,6 +169,9 @@ otherwise `CommonArgs`'s doc comment becomes the `--help` description.
   `open_in_memory(&schema)` is the same for tests, so each replays the whole chain.
 - `migrate` runs the chain in one transaction with foreign keys off, checks
   `pragma_foreign_key_check` at the end, and refuses a database newer than the build.
+- `transaction(conn, f)` commits what `f` writes only if it returns `Ok`, and is not reentrant.
+  `wrote_rows(conn)` is whether this connection has changed a row since it opened, which
+  `report::write_if_enabled` takes.
 - `snapshot(src, dest)` is `VACUUM INTO` without migrating, for `backup` and `scratch::copy`.
 - `row_id!(AccountId, "account")` defines a typed id for one table, so ids of different tables
   cannot stand in for one another. It binds and reads as its `i64`, displays as the bare number, and
