@@ -1,4 +1,4 @@
-//! Opening, migrating and copying an application's SQLite database.
+//! Opening, locking, migrating and copying an application's SQLite database.
 //!
 //! A schema is a frozen baseline at version 1 and a chain of arms above it.
 //! A fresh database takes the baseline, the seed, and then the whole chain --
@@ -8,7 +8,10 @@
 
 use anyhow::{Context, Result};
 use rusqlite::{Connection, OpenFlags, OptionalExtension};
-use std::path::Path;
+use std::ffi::OsString;
+use std::fs::{File, OpenOptions, TryLockError};
+use std::ops::Deref;
+use std::path::{Path, PathBuf};
 
 #[doc(hidden)]
 pub use rusqlite as __rusqlite;
@@ -116,9 +119,7 @@ impl Schema<'_> {
 /// directory if missing, and bring it up to `schema`'s head with foreign keys
 /// enforced and the journal in WAL mode.
 pub fn open(path: &Path, schema: &Schema) -> Result<Connection> {
-    if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
-        std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
-    }
+    create_parent(path)?;
     let conn = Connection::open(path)
         .with_context(|| format!("opening database at {}", path.display()))?;
     prepare(&conn, schema).with_context(|| format!("preparing database at {}", path.display()))?;
@@ -131,6 +132,125 @@ pub fn open_in_memory(schema: &Schema) -> Result<Connection> {
     let conn = Connection::open_in_memory()?;
     prepare(&conn, schema)?;
     Ok(conn)
+}
+
+/// A connection no other instance of the application shares: what an
+/// application whose session holds rows in memory keeps in place of a bare
+/// [`Connection`], which it dereferences to.
+///
+/// SQLite's own locking keeps the file consistent, but not the session: a TUI
+/// writes on the strength of what it has read, so two running against one
+/// file each overwrite what the other wrote, and a migration run by the
+/// second would change the schema under the first.
+#[derive(Debug)]
+pub struct Exclusive {
+    // Fields drop in declaration order, so the connection has closed by the
+    // time the lock is released.
+    conn: Connection,
+    /// Held, never read: the open file *is* the lock, and dropping it is the
+    /// release. `None` in memory, where nothing else can reach the database.
+    _lock: Option<File>,
+}
+
+impl Exclusive {
+    /// [`open`] the database at `path`, refusing if another instance already
+    /// holds it. `app` is the application's name as the refusal gives it.
+    ///
+    /// The lock is taken before SQLite opens anything, so a refused run
+    /// migrates nothing. It is on a hidden file beside the database,
+    /// `.app.db.lock` for `app.db`, rather than on the database itself:
+    /// SQLite takes POSIX locks on that file, and those are dropped when
+    /// *any* descriptor the process holds on it closes, so a second handle
+    /// opened here would silently release SQLite's. The lock is the kernel's,
+    /// so a crashed run releases it with its process and the file left behind
+    /// is inert. It is keyed on the resolved path, so a symlink to the
+    /// database shares its lock.
+    ///
+    /// [`snapshot`] takes no lock, so a backup or a scratch copy can be made
+    /// while the database is held.
+    pub fn open(path: &Path, schema: &Schema, app: &str) -> Result<Self> {
+        let lock = lock(path, app)?;
+        Ok(Self {
+            conn: open(path, schema)?,
+            _lock: Some(lock),
+        })
+    }
+
+    /// [`open_in_memory`], which takes no lock.
+    pub fn open_in_memory(schema: &Schema) -> Result<Self> {
+        Ok(Self {
+            conn: open_in_memory(schema)?,
+            _lock: None,
+        })
+    }
+}
+
+impl Deref for Exclusive {
+    type Target = Connection;
+
+    fn deref(&self) -> &Connection {
+        &self.conn
+    }
+}
+
+fn lock(path: &Path, app: &str) -> Result<File> {
+    create_parent(path)?;
+    let lock_path = lock_path(&resolved(path))?;
+    let file = OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(&lock_path)
+        .with_context(|| format!("opening {}", lock_path.display()))?;
+    match file.try_lock() {
+        Ok(()) => Ok(file),
+        Err(TryLockError::WouldBlock) => anyhow::bail!(
+            "{} is already open -- quit the other instance of {app} first",
+            path.display()
+        ),
+        Err(TryLockError::Error(e)) => {
+            Err(e).with_context(|| format!("locking {}", lock_path.display()))
+        }
+    }
+}
+
+/// The lock file guarding the database at `path`. The leading dot keeps it
+/// out of sight in a file browser.
+fn lock_path(path: &Path) -> Result<PathBuf> {
+    let file_name = path
+        .file_name()
+        .with_context(|| format!("{} names no file", path.display()))?;
+    let mut name = OsString::from(".");
+    name.push(file_name);
+    name.push(".lock");
+    Ok(path.with_file_name(name))
+}
+
+/// `path` with every symlink resolved, so two spellings of one database -- a
+/// symlinked file, or a directory reached through a link -- take one lock
+/// rather than one each. A file not yet created resolves through its
+/// directory, which must exist.
+fn resolved(path: &Path) -> PathBuf {
+    if let Ok(real) = std::fs::canonicalize(path) {
+        return real;
+    }
+    let dir = parent(path).unwrap_or(Path::new("."));
+    match (std::fs::canonicalize(dir), path.file_name()) {
+        (Ok(dir), Some(name)) => dir.join(name),
+        _ => path.to_path_buf(),
+    }
+}
+
+/// The directory `path` names, or `None` for a bare file name.
+fn parent(path: &Path) -> Option<&Path> {
+    path.parent().filter(|d| !d.as_os_str().is_empty())
+}
+
+fn create_parent(path: &Path) -> Result<()> {
+    if let Some(dir) = parent(path) {
+        std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
+    }
+    Ok(())
 }
 
 fn prepare(conn: &Connection, schema: &Schema) -> Result<()> {
@@ -282,7 +402,6 @@ fn or_remedy(schema: &Schema) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::PathBuf;
 
     crate::row_id!(WidgetId, "widget");
 
@@ -624,6 +743,109 @@ mod tests {
         assert!(snapshot(&dir.join("missing.db"), &dir.join("copy.db")).is_err());
         assert!(!dir.join("missing.db").exists());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn exclusive(path: &Path) -> Result<Exclusive> {
+        Exclusive::open(path, &schema(ONE_ARM), "Ledger")
+    }
+
+    #[test]
+    fn a_second_open_of_a_held_database_is_refused_naming_the_path_and_the_application() {
+        let dir = scratch("lock_held");
+        let path = dir.join("app.db");
+        let _first = exclusive(&path).unwrap();
+        assert_eq!(
+            exclusive(&path).unwrap_err().to_string(),
+            format!(
+                "{} is already open -- quit the other instance of Ledger first",
+                path.display()
+            )
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_refused_open_does_not_migrate_the_database() {
+        let dir = scratch("lock_before_open");
+        let path = dir.join("app.db");
+        let first = Exclusive::open(&path, &schema(&[]), "Ledger").unwrap();
+        exclusive(&path).unwrap_err();
+        assert_eq!(version(&first), 1);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_database_can_be_opened_again_once_the_first_is_dropped() {
+        let dir = scratch("lock_released");
+        let path = dir.join("app.db");
+        drop(exclusive(&path).unwrap());
+        exclusive(&path).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn an_open_that_fails_after_locking_releases_the_lock() {
+        let dir = scratch("lock_failed_open");
+        let path = dir.join("app.db");
+        drop(exclusive(&path).unwrap());
+        Exclusive::open(&path, &schema(&[]), "Ledger").unwrap_err();
+        exclusive(&path).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_lock_is_per_database_so_a_second_path_opens_alongside() {
+        let dir = scratch("lock_per_path");
+        let _first = exclusive(&dir.join("one.db")).unwrap();
+        let _second = exclusive(&dir.join("two.db")).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A symlink is a second spelling of the same file, and a lock keyed on
+    /// the spelling would let both run at once.
+    #[cfg(unix)]
+    #[test]
+    fn a_database_reached_through_a_symlink_shares_its_lock() {
+        let dir = scratch("lock_symlink");
+        let real = dir.join("real");
+        let path = real.join("app.db");
+        let _first = exclusive(&path).unwrap();
+        let file_link = dir.join("link.db");
+        std::os::unix::fs::symlink(&path, &file_link).unwrap();
+        let dir_link = dir.join("linked");
+        std::os::unix::fs::symlink(&real, &dir_link).unwrap();
+        for link in [file_link, dir_link.join("app.db")] {
+            let err = exclusive(&link).unwrap_err().to_string();
+            assert!(err.contains("is already open"), "{err}");
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_lock_file_is_hidden_beside_the_database_it_guards() {
+        let dir = scratch("lock_name");
+        let _held = exclusive(&dir.join("app.db")).unwrap();
+        assert!(dir.join(".app.db.lock").is_file());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_held_database_can_still_be_snapshotted() {
+        let dir = scratch("lock_snapshot");
+        let path = dir.join("app.db");
+        let _held = exclusive(&path).unwrap();
+        let copy = dir.join("copy.db");
+        snapshot(&path, &copy).unwrap();
+        assert!(copy.is_file());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn databases_in_memory_take_no_lock() {
+        let first = Exclusive::open_in_memory(&schema(ONE_ARM)).unwrap();
+        let second = Exclusive::open_in_memory(&schema(ONE_ARM)).unwrap();
+        assert!(first._lock.is_none() && second._lock.is_none());
+        assert_eq!(version(&first), 2);
     }
 
     fn counter() -> Connection {
