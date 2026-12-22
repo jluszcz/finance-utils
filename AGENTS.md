@@ -10,6 +10,7 @@ cargo test --all-features
 cargo fmt                                                   # pre-commit runs `cargo fmt --check`
 cargo clippy --all-targets --all-features -- -D warnings    # CI treats warnings as errors
 for f in money config report backup scratch cli sqlite tui test-support; do cargo check --no-default-features --features $f || break; done
+terraform -chdir=terraform/backup init -backend=false && terraform -chdir=terraform/backup test
 ```
 
 ## What this is
@@ -20,6 +21,10 @@ always build for all of them. Features are default-off and additive, and each ap
 only what it uses (Funder writes no report). What differs between the applications is passed in:
 the application's name and key stem as a `backup::Spec`, the report's file name, the snapshot as a
 closure. Nothing here names any application.
+
+`terraform/backup` is a Terraform module the same applications use for the bucket and identity that
+`backup::s3` uploads with. It lives here because the policy and the upload code must agree (see
+"Backup invariants"). Unlike the crate, it is pinned: applications name a `terraform-vX.Y.Z` tag.
 
 ## No real data in the repository
 
@@ -57,14 +62,14 @@ source, tests, docs, commit messages, or PR text. Every money literal is invente
 
 ## Backup invariants
 
-- The identity each application declares may only `PutObject`, and only with `If-None-Match: *`,
+- The identity `terraform/backup` declares may only `PutObject`, and only with `If-None-Match: *`,
   which `s3::upload` sends. Uploads run unattended, so the policy bounds the credential: it can
   add a backup but never replace one. Restores use the owner's own identity.
 - `s3::upload` authenticates with the profile alone: `ProfileFileCredentialsProvider`, so an
   exported `AWS_ACCESS_KEY_ID` cannot substitute another identity. The profile's
   `credential_process` (IAM Roles Anywhere's `aws_signing_helper`) needs aws-config's
   `credentials-process` feature, which `default-features = false` would otherwise drop.
-- No key prefix: `Spec::key_for` and each IAM policy's `<bucket arn>/*` would otherwise have to
+- No key prefix: `Spec::key_for` and the IAM policy's `<bucket arn>/*` would otherwise have to
   spell it identically, with `AccessDenied` as the only sign they drifted.
 - The schedule reads `Utc::now()`, never an application's simulated date, and the scheduled check
   runs only on the default database, which `CommonArgs::scheduled_backup` enforces. An explicit
@@ -75,6 +80,13 @@ source, tests, docs, commit messages, or PR text. Every money literal is invente
   `private_dir::create` (non-recursive, mode 0700).
 - `interval_days` is clamped to ten years before it reaches `TimeDelta::days`, which panics
   outside chrono's calendar.
+
+## Terraform module releases
+
+After a module change merges, tag `main` with the next version
+(`git tag -a terraform-v1.1.0 -m "..." origin/main && git push origin terraform-v1.1.0`); never move
+a tag. The buckets hold the only off-machine backups, so a change that renames or replaces a
+resource, including its address inside the module without a `moved` block, is a major version.
 
 ## Testing conventions
 

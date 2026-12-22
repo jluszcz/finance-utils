@@ -1,3 +1,7 @@
+*.tfstate*
+.terraform-validate/
+.terraform.lock.hcl
+.terraform/
 /.claude
 /.idea
 /target

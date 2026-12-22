@@ -10,6 +10,7 @@ on:
       - 'Cargo**'
       - 'src/**/*.rs'
       - 'tests/**/*.rs'
+      - 'terraform/**'
 
   pull_request:
     branches:
@@ -25,3 +26,24 @@ jobs:
       runs-on: ubuntu-24.04-arm
       target: aarch64-unknown-linux-musl
       all-features: true
+
+  terraform:
+    uses: jluszcz/github-utils/.github/workflows/terraform-ci.yml@v2
+    with:
+      directories: terraform/backup
+
+  terraform-test:
+    name: Terraform Test
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - uses: hashicorp/setup-terraform@v4.0.1
+        with:
+          terraform_wrapper: false
+
+      # The tests run against a mocked provider: no AWS credentials.
+      - run: terraform -chdir=terraform/backup init -backend=false
+
+      - run: terraform -chdir=terraform/backup test
