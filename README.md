@@ -23,7 +23,7 @@ jluszcz_finance_utils = { git = "https://github.com/jluszcz/finance-utils", feat
 | `scratch` | `scratch::copy` | `chrono` |
 | `cli` | `cli::{CommonArgs, name_defaults, parse}` | `config`, `scratch`, `chrono`, `clap` |
 | `sqlite` | `sqlite::{Exclusive, open, open_in_memory, migrate, transaction, wrote_rows, snapshot, Schema, Migration, row_id!}` | `rusqlite` (bundled) |
-| `tui` | `tui::{centered, is_press, step_index, next_in, app, status, text, date, help, cursor}`, `impl_scroll!`; `tui::search` with `money` too | `ratatui`, `chrono` |
+| `tui` | `tui::{centered, is_press, is_yes, step_index, next_in, app, status, text, date, form, help, cursor}`, `impl_scroll!`; `tui::search` with `money` too | `ratatui`, `chrono` |
 | `test-support` | `testing`, `tui::testing` | `tui` |
 
 ### `human_bytes` (always)
@@ -185,7 +185,8 @@ otherwise `CommonArgs`'s doc comment becomes the `--help` description.
 
 ### `tui`
 
-- `centered(area, width, height) -> Rect` and `is_press(&KeyEvent) -> bool`.
+- `centered(area, width, height) -> Rect`, `is_press(&KeyEvent) -> bool`, and
+  `is_yes(KeyEvent) -> bool`, the `y` that answers a confirmation.
 - `step_index(index, len, step)` steps through `len` choices, wrapping, and stays at zero for an
   empty list; `next_in(order, focus, step)` is the same around a form's tab order over its field
   enum, counting from the first when `focus` is not in `order`, and panicking on an empty `order`.
@@ -198,7 +199,8 @@ otherwise `CommonArgs`'s doc comment becomes the `--help` description.
   never presses `Enter`.
 - `status::StatusLine`: the footer's message, error or not. With no modal open it lasts until the
   next key or `status::TTL` (four seconds); under a modal, until the modal closes. The application
-  brackets each key with `begin_key`/`end_key` and passes whether a modal is open.
+  brackets each key with `begin_key`/`end_key` and passes whether a modal is open. `paragraph` is
+  the message as the footer draws it, an error in red.
 - `text::{TextBuffer, Edit, edit_key, is_bare}`: a line of text with a caret, and the Ctrl-key
   editing shared by every text box. `TextBuffer` has `value`, `caret`, `len`, `is_empty`, `set`,
   `clear`, `insert`, `backspace`, `delete`, `step`, `start`, `end`, `delete_word_back`,
@@ -210,9 +212,14 @@ otherwise `CommonArgs`'s doc comment becomes the `--help` description.
   typed; `stepped(raw, today, step)` nudges a date already there and is `None` otherwise;
   `parse_opt` is `parse` where blank is `Ok(None)`. `date::Step` is what `←`/`→` (a day), `Shift` with them (a week),
   and `[`/`]` (a month) do to a date field, via `Step::from_key`.
+- `form::{Outcome, text_key, date_key, normalize_date}`: what a form's fields do with a key. Each
+  field is a `TextBuffer`: `text_key` moves its caret with `←`/`→`, `date_key` steps its date as
+  `date::Step` does, and both pass the rest to `edit_key`. `normalize_date` writes a date out once
+  focus leaves it. `Outcome` is what a form tells its application: `Continue`, `Submit` or
+  `Cancel`. The fields, the focus and the drawing are the application's.
 - `help::Entry` tables, each entry's footer `Label`, drive both the footer (`footer_items`, joined
   by the application) and the `?` panel (`render_panel`); `duplicate_keys` finds keys a table
-  binds twice.
+  binds twice. `opens` and `closes` read the panel's own keys.
 - `cursor::{Cursor, Scroll, scroll_key, Viewport, Selection, viewport_offset}`: a list cursor that
   never holds the rows, so one serves a filtered view whose length changes under it. A screen
   implements `Scroll` (its cursor and its row count; `impl_scroll!(Screen, rows_field)` writes

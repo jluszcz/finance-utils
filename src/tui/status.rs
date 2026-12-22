@@ -6,6 +6,8 @@
 //! while the form is being fixed. The application says whether a modal is
 //! open, since only it knows.
 
+use ratatui::style::{Color, Style};
+use ratatui::widgets::Paragraph;
 use std::time::{Duration, Instant};
 
 /// How long a message holds the footer when no modal is open.
@@ -34,6 +36,17 @@ impl StatusLine {
     /// The message to draw in place of the footer, if there is one.
     pub fn message(&self) -> Option<&Message> {
         self.message.as_ref()
+    }
+
+    /// The message as the footer draws it, an error in red. `None` leaves the
+    /// footer to the application's keys.
+    pub fn paragraph(&self) -> Option<Paragraph<'static>> {
+        let message = self.message.as_ref()?;
+        let style = match message.error {
+            true => Style::new().fg(Color::Red),
+            false => Style::new(),
+        };
+        Some(Paragraph::new(message.text.clone()).style(style))
     }
 
     /// Say `text`. `modal_open` decides whether the message expires.
@@ -159,5 +172,19 @@ mod tests {
         line.info("saved", false);
         line.end_key(true, false);
         assert_eq!(text(&line), Some("saved"));
+    }
+
+    #[test]
+    fn an_error_is_drawn_red_and_any_other_message_plain() {
+        let mut line = StatusLine::default();
+        assert_eq!(line.paragraph(), None);
+        line.info("saved", false);
+        assert_eq!(line.paragraph(), Some(Paragraph::new("saved")));
+        line.error("bad date", false);
+        let red = Style::new().fg(Color::Red);
+        assert_eq!(
+            line.paragraph(),
+            Some(Paragraph::new("bad date").style(red))
+        );
     }
 }
