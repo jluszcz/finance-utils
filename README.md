@@ -23,7 +23,7 @@ jluszcz_finance_utils = { git = "https://github.com/jluszcz/finance-utils", feat
 | `scratch` | `scratch::copy` | `chrono` |
 | `cli` | `cli::{CommonArgs, name_defaults, parse}` | `config`, `scratch`, `chrono`, `clap` |
 | `sqlite` | `sqlite::{Exclusive, open, open_in_memory, migrate, transaction, wrote_rows, snapshot, Schema, Migration, row_id!}` | `rusqlite` (bundled) |
-| `tui` | `tui::{centered, is_press, is_yes, step_index, next_in, app, status, text, date, form, help, cursor}`, `impl_scroll!`; `tui::search` with `money` too | `ratatui`, `chrono` |
+| `tui` | `tui::{centered, is_press, is_yes, step_index, next_in, app, status, text, date, form, help, cursor, chrome, color}`, `impl_scroll!`; `tui::search` with `money` too | `ratatui`, `chrono` |
 | `test-support` | `testing`, `tui::testing` | `tui` |
 
 ### `human_bytes` (always)
@@ -217,16 +217,22 @@ otherwise `CommonArgs`'s doc comment becomes the `--help` description.
   `date::Step` does, and both pass the rest to `edit_key`. `normalize_date` writes a date out once
   focus leaves it. `Outcome` is what a form tells its application: `Continue`, `Submit` or
   `Cancel`. The fields, the focus and the drawing are the application's.
-- `help::Entry` tables, each entry's footer `Label`, drive both the footer (`footer_items`, joined
-  by the application) and the `?` panel (`render_panel`); `duplicate_keys` finds keys a table
+- `help::Entry` tables, each entry's footer `Label`, drive both the footer (`footer`, or
+  `footer_items` before `SEPARATOR` joins them) and the `?` panel (`render_panel`); `duplicate_keys` finds keys a table
   binds twice. `opens` and `closes` read the panel's own keys.
-- `cursor::{Cursor, Scroll, scroll_key, Viewport, Selection, viewport_offset}`: a list cursor that
+- `cursor::{Cursor, Scroll, scroll_key, Viewport, Selection, viewport_offset, viewport, table_state}`: a list cursor that
   never holds the rows, so one serves a filtered view whose length changes under it. A screen
   implements `Scroll` (its cursor and its row count; `impl_scroll!(Screen, rows_field)` writes
   that), and `scroll_key` answers `↑`/`↓`/`Home`/`End`/`PageUp`/`PageDown` the same on every list.
   The draw hands back a `Viewport`, its height and first row; `viewport_offset` holds the view
   still until the cursor is within three rows of an edge, and `Selection`'s `context` and `tail`
-  bring rows the cursor cannot rest on into view with it.
+  bring rows the cursor cannot rest on into view with it. `viewport` applies that to a `Scroll`,
+  and `table_state` adds the state that draws a ratatui `Table` from it.
+- `chrome::{layout, render_tabs, render_footer}`: what surrounds every screen. `layout` splits off
+  the tab bar's line and the footer's, and `render_footer` sets the app-wide keys against the right
+  edge, so a narrow terminal cuts off the screen's own keys first.
+- `color::{NEGATIVE, POSITIVE}`: the red and green of a signed figure. Which figures take one is
+  the application's.
 - `search::{SearchBox, Search, search_key, escape_kept_filter, Matcher, searchable_amount}`, with
   `money` as well: the `/` box. A screen implements `Search` (its box and `refilter`, called after
   every change to the needle); `search_key` answers the box's keys, where `Enter` keeps the filter
