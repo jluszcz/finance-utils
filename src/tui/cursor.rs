@@ -310,15 +310,13 @@ pub fn viewport(list: &impl Scroll, rows: usize, height: usize) -> Viewport {
 ///
 /// A bare `TableState` would start every draw at the first row, and ratatui
 /// would scroll only as far as reveals the selection, pinning the cursor to
-/// the last visible line. An empty list selects nothing, so the highlight does
-/// not sit on a row that is not there.
+/// the last visible line. A list with no row to rest on selects nothing, so the
+/// highlight sits neither on a row that is not there nor on a placeholder.
 pub fn table_state(list: &impl Scroll, rows: usize, height: usize) -> (TableState, Viewport) {
     let viewport = viewport(list, rows, height);
-    let mut state = TableState::default();
-    if rows > 0 {
-        state = state
-            .with_offset(viewport.offset)
-            .with_selected(list.selected_index());
+    let mut state = TableState::default().with_offset(viewport.offset);
+    if rows > 0 && list.row_count() > 0 {
+        state.select(Some(list.selected_index()));
     }
     (state, viewport)
 }
@@ -630,6 +628,12 @@ mod tests {
     #[test]
     fn an_empty_table_selects_nothing() {
         let (state, _) = table_state(&list(0, 0), 0, 30);
+        assert_eq!(state.selected(), None);
+    }
+
+    #[test]
+    fn a_placeholder_drawn_for_an_empty_list_is_not_selected() {
+        let (state, _) = table_state(&list(0, 0), 1, 30);
         assert_eq!(state.selected(), None);
     }
 }

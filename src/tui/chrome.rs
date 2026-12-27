@@ -3,6 +3,7 @@
 
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
+use ratatui::text::Line;
 use ratatui::widgets::{Paragraph, Tabs, Widget};
 
 /// The least space between the screen's keys and the app-wide ones, so a key
@@ -21,10 +22,10 @@ pub fn layout(area: Rect) -> [Rect; 3] {
 
 /// The tab bar: one label per screen, `selected` reversed. A label leads with
 /// the key that opens its screen.
-pub fn render_tabs(
+pub fn render_tabs<'a>(
     frame: &mut Frame,
     area: Rect,
-    labels: impl IntoIterator<Item = &'static str>,
+    labels: impl IntoIterator<Item = impl Into<Line<'a>>>,
     selected: usize,
 ) {
     frame.render_widget(Tabs::new(labels).select(selected).divider("│"), area);
@@ -36,11 +37,12 @@ pub fn render_tabs(
 /// both cuts off the screen's last keys rather than the way out. An empty
 /// `app_wide` leaves the whole line to `keys`.
 pub fn render_footer(frame: &mut Frame, area: Rect, keys: impl Widget, app_wide: &str) {
-    let gap = if app_wide.is_empty() { 0 } else { FOOTER_GAP };
+    let app_wide = Line::from(app_wide);
+    let gap = if app_wide.width() == 0 { 0 } else { FOOTER_GAP };
     let [left, _, right] = Layout::horizontal([
         Constraint::Min(0),
         Constraint::Length(gap),
-        Constraint::Length(app_wide.chars().count() as u16),
+        Constraint::Length(u16::try_from(app_wide.width()).unwrap_or(u16::MAX)),
     ])
     .areas(area);
     frame.render_widget(keys, left);
@@ -88,6 +90,15 @@ mod tests {
     }
 
     #[test]
+    fn a_tab_label_can_be_built_when_it_is_drawn() {
+        let count = 3;
+        let buffer = drawn(20, |f| {
+            render_tabs(f, f.area(), [format!("1 One ({count})")], 0)
+        });
+        assert_eq!(text(&buffer).trim_end(), " 1 One (3)");
+    }
+
+    #[test]
     fn the_app_wide_keys_sit_against_the_right_edge() {
         assert_eq!(footer_at(30, "q quit"), "a add · d delete        q quit");
     }
@@ -95,6 +106,12 @@ mod tests {
     #[test]
     fn a_narrow_footer_cuts_the_screens_keys_and_keeps_the_app_wide_ones() {
         assert_eq!(footer_at(18, "q quit"), "a add · d   q quit");
+    }
+
+    #[test]
+    fn app_wide_keys_in_double_width_characters_are_not_cut_off() {
+        let drawn = footer_at(30, "年 quit");
+        assert!(drawn.ends_with("quit"), "{drawn}");
     }
 
     #[test]
