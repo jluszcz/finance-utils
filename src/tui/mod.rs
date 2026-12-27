@@ -1,6 +1,8 @@
 //! Pieces of a ratatui front end every application draws the same way.
 
 pub mod app;
+pub mod chrome;
+pub mod color;
 pub mod cursor;
 pub mod date;
 pub mod form;

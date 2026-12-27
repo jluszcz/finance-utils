@@ -5,6 +5,7 @@
 //! keeping its own `selected` is a screen that can drift.
 
 use ratatui::crossterm::event::KeyCode;
+use ratatui::widgets::TableState;
 
 /// A list cursor, without the list.
 ///
@@ -287,6 +288,41 @@ pub trait Scroll {
     }
 }
 
+/// Where a list drawn `height` rows tall starts, as the [`Viewport`] the screen
+/// hands back to its cursor through [`Scroll::record_viewport`].
+///
+/// `rows` is how many rows the draw has, which is not always
+/// [`Scroll::row_count`]: a screen may draw a placeholder its cursor does not
+/// count.
+pub fn viewport(list: &impl Scroll, rows: usize, height: usize) -> Viewport {
+    let selection = Selection {
+        context: list.context_row(),
+        selected: list.selected_index(),
+        tail: list.tail_row(),
+    };
+    Viewport {
+        height,
+        offset: viewport_offset(list.cursor().offset(), selection, rows, height),
+    }
+}
+
+/// [`viewport`], with the state that draws a ratatui `Table` from it.
+///
+/// A bare `TableState` would start every draw at the first row, and ratatui
+/// would scroll only as far as reveals the selection, pinning the cursor to
+/// the last visible line. An empty list selects nothing, so the highlight does
+/// not sit on a row that is not there.
+pub fn table_state(list: &impl Scroll, rows: usize, height: usize) -> (TableState, Viewport) {
+    let viewport = viewport(list, rows, height);
+    let mut state = TableState::default();
+    if rows > 0 {
+        state = state
+            .with_offset(viewport.offset)
+            .with_selected(list.selected_index());
+    }
+    (state, viewport)
+}
+
 /// The whole of a list screen's [`Scroll`] impl: the `cursor` field it holds,
 /// and `$rows`, the field whose length the cursor travels over.
 ///
@@ -550,5 +586,50 @@ mod tests {
         });
         assert_eq!(cursor.page_height(), 12);
         assert_eq!(cursor.offset(), 4);
+    }
+
+    struct List {
+        cursor: Cursor,
+        rows: Vec<()>,
+    }
+
+    crate::impl_scroll!(List, rows);
+
+    fn list(rows: usize, selected: usize) -> List {
+        let mut cursor = Cursor::new();
+        cursor.select(selected);
+        List {
+            cursor,
+            rows: vec![(); rows],
+        }
+    }
+
+    #[test]
+    fn a_lists_viewport_carries_on_from_the_offset_its_last_draw_recorded() {
+        let mut list = list(58, 25);
+        list.record_viewport(Viewport {
+            height: 30,
+            offset: 20,
+        });
+        assert_eq!(
+            viewport(&list, 58, 30),
+            Viewport {
+                height: 30,
+                offset: 20
+            }
+        );
+    }
+
+    #[test]
+    fn a_table_starts_at_the_viewports_offset_with_the_cursors_row_selected() {
+        let (state, viewport) = table_state(&list(58, 57), 58, 30);
+        assert_eq!(viewport.offset, 28);
+        assert_eq!((state.offset(), state.selected()), (28, Some(57)));
+    }
+
+    #[test]
+    fn an_empty_table_selects_nothing() {
+        let (state, _) = table_state(&list(0, 0), 0, 30);
+        assert_eq!(state.selected(), None);
     }
 }

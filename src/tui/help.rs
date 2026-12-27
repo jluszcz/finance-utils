@@ -65,8 +65,16 @@ impl Entry {
     }
 }
 
-/// One footer item per word, the tables flattened in order. Each
-/// application joins them with its own separator.
+/// What separates one footer item from the next.
+pub const SEPARATOR: &str = " · ";
+
+/// The footer's text for `tables`: [`footer_items`] joined with [`SEPARATOR`].
+pub fn footer(tables: &[&[Entry]]) -> String {
+    footer_items(tables).join(SEPARATOR)
+}
+
+/// One footer item per word, the tables flattened in order: [`footer`] before
+/// it is joined, for an application that adds an item of its own.
 pub fn footer_items(tables: &[&[Entry]]) -> Vec<String> {
     let entries: Vec<Entry> = tables.iter().flat_map(|t| t.iter().copied()).collect();
     let mut items = Vec::new();
@@ -171,6 +179,7 @@ mod tests {
     #[test]
     fn own_entries_stand_alone_and_adjacent_shared_ones_join_under_one_word() {
         assert_eq!(footer_items(&[TABLE]), ["a add", "e/d row", "q quit"]);
+        assert_eq!(footer(&[TABLE]), "a add · e/d row · q quit");
     }
 
     #[test]
