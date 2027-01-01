@@ -34,10 +34,9 @@ macro_rules! row_id {
         impl $crate::sqlite::__rusqlite::ToSql for $name {
             fn to_sql(
                 &self,
-            ) -> $crate::sqlite::__rusqlite::Result<
-                $crate::sqlite::__rusqlite::types::ToSqlOutput<'_>,
-            > {
-                Ok($crate::sqlite::__rusqlite::types::ToSqlOutput::from(self.0))
+                assign: $crate::sqlite::__rusqlite::types::Assign<'_>,
+            ) -> $crate::sqlite::__rusqlite::Result<()> {
+                <i64 as $crate::sqlite::__rusqlite::ToSql>::to_sql(&self.0, assign)
             }
         }
 
