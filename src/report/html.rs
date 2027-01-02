@@ -349,6 +349,7 @@ mod tests {
         let comments: Vec<&str> = SHELL_JS
             .lines()
             .filter_map(|l| l.trim().strip_prefix("//"))
+            .filter(|c| !c.starts_with('!'))
             .map(str::trim)
             .filter(|c| !c.is_empty())
             .collect();

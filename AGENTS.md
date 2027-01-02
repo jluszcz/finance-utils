@@ -57,8 +57,8 @@ source, tests, docs, commit messages, or PR text. Every money literal is invente
 - The JSON block comes before both scripts and must pass through `script_json`, which writes every
   `<` as `\u003c` so no string can end the element.
 - `report::minify` runs with `minify_js`: the scripts are plain ES2020 with no libraries, and the
-  page makes no external request of any kind. Lines starting `//` are
-  stripped without parsing the script, so no line inside a multi-line template literal or block
+  page makes no external request of any kind. Script lines starting `//` are
+  stripped (`//!` is for a credit at the top of a script) without parsing it, so no line inside a multi-line template literal or block
   comment may start with `//`. `/* */` comments and `//` comments after code can still ship in the
   page.
 
