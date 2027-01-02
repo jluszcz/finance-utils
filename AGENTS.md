@@ -39,7 +39,7 @@ source, tests, docs, commit messages, or PR text. Every money literal is invente
 - `rusqlite` is named only in `src/sqlite.rs`, behind the `sqlite` feature. The applications own
   their schemas and their queries; `sqlite` opens, locks, migrates and snapshots. `backup` and
   `scratch` still take the snapshot as a closure, so neither needs the feature.
-- `minify_html` is named only in `src/report/mod.rs`; `aws_config`,
+- `jluszcz_rust_utils` is named only in `src/report/mod.rs`; `aws_config`,
   `aws_sdk_s3`, `aws_smithy_types` and `tokio` only in `src/backup/s3.rs`; `zstd` only in `src/backup/mod.rs`; `serde` and `toml`
   only in `src/config.rs` and `src/backup/state.rs`.
 - `text_enum!`, `row_id!` and `impl_scroll!` are `#[macro_export]`ed, so they sit at the crate
@@ -57,8 +57,10 @@ source, tests, docs, commit messages, or PR text. Every money literal is invente
 - The JSON block comes before both scripts and must pass through `script_json`, which writes every
   `<` as `\u003c` so no string can end the element.
 - `report::minify` runs with `minify_js`: the scripts are plain ES2020 with no libraries, and the
-  page makes no external request of any kind. `minify-html`'s JS pass keeps
-  statement-level comments, so they ship in the page.
+  page makes no external request of any kind. Script lines starting `//` are
+  stripped (`//!` is for a credit at the top of a script) without parsing it, so no line inside a multi-line template literal or block
+  comment may start with `//`. `/* */` comments and `//` comments after code can still ship in the
+  page.
 
 ## Backup invariants
 
