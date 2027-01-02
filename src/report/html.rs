@@ -340,4 +340,24 @@ mod tests {
     fn the_shell_sets_no_table_metrics() {
         assert!(!SHELL_CSS.contains("table"));
     }
+
+    #[test]
+    fn the_shells_own_comments_do_not_reach_the_minified_page() {
+        let tabs = nav_tabs(true);
+        let out =
+            String::from_utf8(super::super::minify(&app_page(&app(&tabs, &panels(), 0)))).unwrap();
+        let comments: Vec<&str> = SHELL_JS
+            .lines()
+            .filter_map(|l| l.trim().strip_prefix("//"))
+            .map(str::trim)
+            .filter(|c| !c.is_empty())
+            .collect();
+        assert!(
+            !comments.is_empty(),
+            "the shell carries no comment to strip"
+        );
+        for comment in comments {
+            assert!(!out.contains(comment), "shipped {comment:?}: {out}");
+        }
+    }
 }

@@ -742,8 +742,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5431821880927e54cba8ee9780c01a498b96e7ae3e8fc9916bdd85c073c1e8cb"
 dependencies = [
  "iana-time-zone",
+ "js-sys",
  "num-traits",
  "serde",
+ "wasm-bindgen",
  "windows-link 0.2.1",
 ]
 
@@ -1289,6 +1291,15 @@ name = "fastrand"
 version = "2.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
+
+[[package]]
+name = "fern"
+version = "0.7.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4316185f709b23713e41e3195f90edef7fb00c3ed4adc79769cf09cc762a3b29"
+dependencies = [
+ "log",
+]
 
 [[package]]
 name = "filedescriptor"
@@ -1900,7 +1911,7 @@ dependencies = [
  "aws-smithy-types",
  "chrono",
  "clap",
- "minify-html",
+ "jluszcz_rust_utils",
  "ratatui",
  "rusqlite",
  "serde",
@@ -1908,6 +1919,19 @@ dependencies = [
  "tokio",
  "toml",
  "zstd",
+]
+
+[[package]]
+name = "jluszcz_rust_utils"
+version = "0.1.0"
+source = "git+https://github.com/jluszcz/rust-utils#54ec550631382c8b989a9145d77f29d0f191d15d"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "fern",
+ "log",
+ "minify-html",
+ "rustc_version",
 ]
 
 [[package]]

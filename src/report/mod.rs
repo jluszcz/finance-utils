@@ -6,20 +6,14 @@ pub mod html;
 use crate::config::ReportConfig;
 use anyhow::{Context, Result};
 use chrono::{DateTime, Local, NaiveDate};
-use minify_html::Cfg;
 use std::path::{Path, PathBuf};
 
 /// The page as it goes to the disk. Callers render readable HTML, which their
 /// own tests assert against, and this is the one place between it and the disk.
-/// `minify_css` because the whole layout is one inline `<style>`; `minify_js`
-/// because a script-capable page carries the shell's and the application's.
+/// The inline CSS and JavaScript are minified too, and comments are stripped: see
+/// [`jluszcz_rust_utils::html::minify`] for what that asks of a script.
 pub fn minify(page: &str) -> Vec<u8> {
-    let cfg = Cfg {
-        minify_css: true,
-        minify_js: true,
-        ..Cfg::new()
-    };
-    minify_html::minify(page.as_bytes(), &cfg)
+    jluszcz_rust_utils::html::minify(page)
 }
 
 /// Escapes `&`, `<`, `>` and `"`. Safe for text content and for
