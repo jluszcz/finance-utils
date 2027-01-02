@@ -10,8 +10,8 @@ use std::path::{Path, PathBuf};
 
 /// The page as it goes to the disk. Callers render readable HTML, which their
 /// own tests assert against, and this is the one place between it and the disk.
-/// The inline CSS and JavaScript are minified too, and comments are stripped: see
-/// [`jluszcz_rust_utils::html::minify`] for what that asks of a script.
+/// The inline CSS and JavaScript are minified too. Most comments are stripped: see
+/// [`jluszcz_rust_utils::html::minify`] for which, and what that asks of a script.
 pub fn minify(page: &str) -> Vec<u8> {
     jluszcz_rust_utils::html::minify(page)
 }

@@ -74,7 +74,8 @@ is ignored, and `dir` and `bucket` have no default so that a typo is an error.
 
 Writes an HTML page to a synced directory: minified, atomically, and only when it is due.
 
-- `minify(page) -> Vec<u8>`: `jluszcz_rust_utils::html::minify`, which minifies the inline CSS and JavaScript too and strips comments.
+- `minify(page) -> Vec<u8>`: `jluszcz_rust_utils::html::minify`, which minifies the inline CSS and
+  JavaScript too, and strips HTML comments and whole-line `//` script comments unless marked with `!`.
 - `write(dir, file_name, page) -> Result<Written>`: creates `dir`, writes a temporary file beside
   the page with the existing page's permissions, and renames it onto `file_name`. The temporary
   file is removed on every error path.

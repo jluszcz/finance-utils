@@ -59,7 +59,8 @@ source, tests, docs, commit messages, or PR text. Every money literal is invente
 - `report::minify` runs with `minify_js`: the scripts are plain ES2020 with no libraries, and the
   page makes no external request of any kind. Lines starting `//` are
   stripped without parsing the script, so no line inside a multi-line template literal or block
-  comment may start with `//`.
+  comment may start with `//`. `/* */` comments and `//` comments after code can still ship in the
+  page.
 
 ## Backup invariants
 
